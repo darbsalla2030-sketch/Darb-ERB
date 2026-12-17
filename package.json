@@ -1,6 +1,6 @@
 {
-"name":": "darb-erp",
-"scripts": {
-"start": "node netlify/functions/salla-webhook.js"
-}
+  "name": "darb-erp",
+  "scripts": {
+    "start": "node netlify/functions/salla-webhook.js"
+  }
 }

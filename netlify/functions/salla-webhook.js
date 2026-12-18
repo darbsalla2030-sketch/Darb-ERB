@@ -12,6 +12,7 @@ exports.handler = async (event, context) => {
   if (event.httpMethod === 'POST') {
     try {
       const body = JSON.parse(event.body);
+      body.type='مفرد'
       ordersStorage.push(body);
       if (ordersStorage.length > 50) ordersStorage.shift();
       return {

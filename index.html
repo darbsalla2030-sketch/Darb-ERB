@@ -4805,5 +4805,92 @@ window.addEventListener('DOMContentLoaded', () => {
   if (state.company && state.company.siteTheme) applySiteTheme(state.company.siteTheme);
 });
 </script>
+<script>
+(function () {
+  const WEBHOOK_URL = '/.netlify/functions/salla-webhook';
+  const SYNCED_KEY = 'darb_salla_synced_orders_v1';
+
+  function getSyncedOrders() {
+    try { return JSON.parse(localStorage.getItem(SYNCED_KEY) || '[]'); } catch (e) { return []; }
+  }
+
+  function saveSyncedOrder(id) {
+    const list = getSyncedOrders();
+    if (!list.includes(id)) {
+      list.push(id);
+      localStorage.setItem(SYNCED_KEY, JSON.stringify(list.slice(-500)));
+    }
+  }
+
+  function applySallaOrders(orders) {
+    if (!Array.isArray(orders) || !orders.length || typeof state === 'undefined') return;
+    let changed = false;
+
+    orders.forEach((ord) => {
+      const orderId = String(ord.id || ord.order_id || '');
+      if (!orderId || getSyncedOrders().includes(orderId)) return;
+
+      const items = Array.isArray(ord.items) && ord.items.length
+        ? ord.items
+        : [{ name: ord.desc || ('طلب سلة #' + orderId), qty: 1, price: Number(ord.total || ord.amount || 0), sku: '' }];
+
+      items.forEach((item) => {
+        const qty = Number(item.qty || item.quantity || 1);
+        const price = Number(item.price || item.unit_price || 0);
+        const sku = String(item.sku || item.barcode || '').trim();
+        const name = String(item.name || ('طلب سلة #' + orderId));
+
+        const inv = state.inventory.find((p) => (sku && p.barcode === sku) || p.name === name);
+        if (inv) inv.qty = Math.max(0, (Number(inv.qty) || 0) + (ord.type === 'refund' ? qty : -qty));
+
+        state.transactions.unshift({
+          id: 'salla_' + orderId + '_' + Math.random().toString(36).slice(2, 6),
+          date: (ord.date || new Date().toISOString().split('T')[0]),
+          dept: inv ? inv.dept : 'المتجر',
+          barcode: inv ? inv.barcode : (sku || '-'),
+          desc: name + ' (سلة #' + orderId + ')',
+          qty,
+          type: 'مفرد',
+          invType: ord.type === 'refund' ? 'مرتجع مبيعات' : 'مبيعات',
+          price,
+          op: 'متجر',
+          fund: 'متجر سلة',
+          cost: inv ? Number(inv.cost || 0) : 0,
+          discount: Number(ord.discount || 0),
+          vatRate: 0.15,
+          notes: 'مزامنة تلقائية من سلة',
+          createdBy: 'salla_webhook',
+          createdAt: Date.now()
+        });
+      });
+
+      saveSyncedOrder(orderId);
+      changed = true;
+    });
+
+    if (changed && typeof saveState === 'function') {
+      saveState();
+      if (typeof renderDashboard === 'function' && currentUser) renderDashboard();
+      if (typeof renderLedger === 'function' && activeSectionId === 'accounts') renderLedger();
+      if (typeof renderInventory === 'function' && activeSectionId === 'inventory') renderInventory();
+    }
+  }
+
+  async function pullSallaWebhook() {
+    try {
+      const res = await fetch(WEBHOOK_URL, { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const orders = Array.isArray(data) ? data : (data.orders || data.data || []);
+      applySallaOrders(orders);
+    } catch (e) {}
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(pullSallaWebhook, 1500);
+    setInterval(pullSallaWebhook, 60000);
+  });
+})();
+</script>
 </body>
 </html>
